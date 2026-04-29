@@ -25,6 +25,12 @@ from datetime import datetime
 from dataclasses import dataclass
 
 try:
+    import requests
+    REQUESTS_AVAILABLE = True
+except ImportError:
+    REQUESTS_AVAILABLE = False
+
+try:
     from rich.console import Console
     from rich.panel import Panel
     from rich.syntax import Syntax
@@ -315,61 +321,74 @@ def show_live_metrics(metrics: dict):
     console.print(panel)
 
 
+def generate_response(message: str) -> str:
+    """Generate a response using local Ollama when available."""
+    if REQUESTS_AVAILABLE:
+        try:
+            resp = requests.get("http://localhost:11434/api/tags", timeout=2)
+            models = resp.json().get("models", []) if resp.status_code == 200 else []
+            model_name = models[0]["name"] if models else "phi3.5:latest"
+
+            payload = {
+                "model": model_name,
+                "prompt": (
+                    "You are OmegaClaw, a neural-symbolic AI agent. "
+                    f"User says: {message}\n\nRespond briefly and helpfully:"
+                ),
+                "stream": False,
+                "options": {"temperature": 0.7, "num_predict": 120},
+            }
+            r = requests.post("http://localhost:11434/api/generate", json=payload, timeout=40)
+            if r.status_code == 200:
+                data = r.json()
+                text = data.get("response", "").strip()
+                if text:
+                    return text
+        except Exception:
+            pass
+
+    # Friendly fallback if Ollama isn't available.
+    msg_lower = message.lower()
+    if any(word in msg_lower for word in ["hello", "hi", "hey"]):
+        return "Hello! I'm OmegaClaw. How can I help?"
+    return f"Acknowledged: {message}"
+
+
 # ============================================================================
 # Example Usage / Test Harness
 # ============================================================================
 
 def main():
-    """Demonstrate rich UI components."""
+    """Interactive terminal chat mode."""
 
-    print_header("OmegaClaw Terminal Interface", "Demo")
-
-    print_agent_state("MyOmega", "Running", iteration=42, loops_remaining=15)
-
-    print_human_message(
-        "What is the capital of France?",
-        source="IRC #mychannel"
-    )
-
-    print_llm_thinking()
-
-    print_llm_response_streaming(
-        """(send "The capital of France is Paris. It is known as the City of Light and serves as the country's political, cultural, and economic center.")
-(remember "Paris is the capital of France - asked by user at 2026-04-29")"""
-    )
-
-    print_skill_execution("send", '"The capital of France is Paris..."')
-    print_skill_execution("remember", '"Paris is the capital..."', result="REMEMBERED")
-
-    print_memory_recall("capital Europe", [
-        {"timestamp": "2026-04-29 14:32", "content": "France's capital is Paris", "confidence": 0.98},
-        {"timestamp": "2026-04-28 09:15", "content": "Paris is in northern France", "confidence": 0.95},
-    ])
-
-    print_reasoning_trace([
-        {
-            "premise": "(capital Paris France)",
-            "rule": "NAL Inheritance",
-            "conclusion": "(city Paris Europe)",
-            "confidence": 0.92
-        },
-        {
-            "premise": "(city Paris Europe)",
-            "rule": "PLN Higher-order",
-            "conclusion": "(important Paris)",
-            "confidence": 0.88
-        }
-    ])
-
+    print_header("OmegaClaw Terminal Interface", "Interactive Chat")
     print_success(
-        "Skill Completed",
-        "Memory saved successfully"
+        "Interactive Mode",
+        "Type a message and press Enter. Type 'exit' or 'quit' to leave."
     )
+
+    agent_name = "OmegaClaw-1"
+    iteration = 0
+    start_time = time.time()
+
+    while True:
+        print_agent_state(agent_name, "Ready", iteration, loops_remaining=999)
+        user_message = prompt_for_input("You")
+        if user_message.strip().lower() in {"exit", "quit", "q"}:
+            break
+
+        print_human_message(user_message, source="Terminal")
+        print_llm_thinking()
+        response = generate_response(user_message)
+        print_llm_response_streaming(response)
+
+        iteration += 1
+        console.print()
 
     print_conversation_summary(
-        messages=5,
-        skills_used=12,
-        time_elapsed=34.5
+        messages=iteration,
+        skills_used=iteration,
+        time_elapsed=time.time() - start_time,
     )
 
 
